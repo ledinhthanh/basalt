@@ -1873,6 +1873,11 @@ basalt_gpu_test(NAME loop_parity COMMAND loop_parity)
 add_executable(loop_loader tests/models/qwen4exp/kernels/loop_loader.cpp)
 target_link_libraries(loop_loader PRIVATE model_qwen4exp tiers)
 basalt_gpu_test(NAME loop_loader COMMAND loop_loader)
+# the released checkpoint on the host: the real adapter against the real geometry
+add_executable(loop_real_adapter_test tests/models/qwen4exp/loop_real_adapter_test.cpp)
+target_include_directories(loop_real_adapter_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(loop_real_adapter_test PRIVATE model_qwen4exp tiers artifact)
+basalt_gpu_test(NAME loop_real_adapter_test COMMAND loop_real_adapter_test)
 
 # The per-hit and grouped expert kernels vs the reference ones, bitwise (GPU, synthetic, no model).
 # `--bench` adds timings on engine-like shapes.
