@@ -925,6 +925,7 @@ public:
         d.sampling = &req_sp;
         d.history = hist_n > 0 ? history_.data() + (tail_only ? (size_t) e0 * hist_n : 0) : nullptr;
         d.history_len = hist_n;
+        d.loop_depth = req_depth;
         req_sp.counter = draws_;
         tree_acc_ = -1;
         if (T > 1 && !tail_only && own_drafts_ && ppl == nullptr) d.tree_accepted = &tree_acc_;
@@ -1487,6 +1488,7 @@ Flow SessionRequest::read_to(int64_t to) {
             const int grid = gs.grid;
             const int64_t end = gs.end;
             basalt::model::PrefillRequest pr;
+            pr.loop_depth = req_depth;
             pr.tokens = ids32.data() + at;
             pr.n_tokens = (int) (end - at);
             pr.pos = at;

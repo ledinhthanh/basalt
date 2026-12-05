@@ -138,6 +138,9 @@ struct DecodeRequest {
     /// Optional: if non-null and the session verified a draft tree, written with the accepted draft count (0..n_tokens-1),
     /// and row_tokens[0..*tree_accepted] holds the accepted tokens followed by the bonus token.
     int* tree_accepted = nullptr;
+    /// The looped depth this request runs at (1: the plain path).  The depth is a property of the session: a
+    /// request keeps the depth it started at, because the recurrent state of one depth is not another's.
+    int loop_depth = 1;
 };
 
 struct PrefillRequest {
@@ -160,6 +163,8 @@ struct PrefillRequest {
     bool others = false;                 ///< other sessions are decoding: their windows go on after this read
     const int32_t* next_tokens = nullptr;///< optional: tokens of the next grid chunk right after tokens[0..n_tokens) for prefetch
     int next_n = 0;                      ///< count of tokens at next_tokens (0: none)
+    /// The looped depth this prompt reads at (1: the plain path): the prompt's schedule is the depth's.
+    int loop_depth = 1;
 };
 
 /// The merged tokens of an encoded picture or video group: `nx` across, `ny` down (0: placed as a sequence).

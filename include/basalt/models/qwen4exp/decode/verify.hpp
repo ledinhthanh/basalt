@@ -641,6 +641,9 @@ private:
     const LoopProfile* profile() const { return loop_prof_ != nullptr ? loop_prof_ : loop_plain_profile(); }
     /// The depth this verifier runs at (1: the plain path).
     int loop_depth() const { return loop_prof_ != nullptr ? loop_prof_->cfg.passes : 1; }
+    /// The looped profile this verifier runs (null: the plain path).  Set before init: the schedule, the device
+    /// tables and the state slots of the depth are read from it while the windows are captured.
+    void set_profile(const LoopProfile* p) { loop_prof_ = p; }
     /// `graph` into `ex`: an update of a graph that points at another session's state, else a new instance.
     bool place_graph(cudaGraphExec_t& ex, bool& stale, cudaGraph_t graph, unsigned long long flags);
 
