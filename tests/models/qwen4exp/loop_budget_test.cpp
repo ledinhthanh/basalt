@@ -13,6 +13,8 @@
 //   - the growth is linear in the depth (one extra pass costs one extra pass of state)
 //
 // The geometry is the pack's own (see loop_real_adapter_test), so the numbers are this host's.
+#include "basalt/core/elastic_kv.hpp"
+#include "basalt/models/qwen4exp/decode/layer.hpp"
 #include "basalt/models/qwen4exp/decode/session.hpp"
 #include "basalt/models/qwen4exp/loop.hpp"
 #include "models/qwen4exp/meta.hpp"
@@ -101,6 +103,13 @@ int main() {
         std::printf("  the pack's metadata is refused: %s\n", refused.c_str());
         return 1;
     }
+
+    // the deployment's KV settings: INT8 K/V, none of it resident in VRAM, and the elastic KV that backs the
+    // cells on demand.  Without these the arena would be sized for a K/V that stays in VRAM, which is not the
+    // engine the two endpoints run in.
+    c::qsa_set_kv_int8(true);
+    c::qsa_set_kv_resident(0);
+    c::qsa_set_kv_elastic(basalt::core::kElasticKvBaseBatch);
 
     std::string summary, err;
 
