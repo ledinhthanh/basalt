@@ -108,4 +108,8 @@ inline const kernels::LoopLora* loop_lora(const LoopStep& s, int target) {
 /// (`passes` 0: checkpoint num_passes), uploads to the current device and sets the configuration.
 bool loop_adapter_load(const std::string& path, int passes, const ModelGeometry& g, std::string& summary, std::string& err);
 
+/// Frees the uploaded tables and resets the configuration to the plain T=1 path.  A load replaces
+/// the tables of the load before it, so this is only needed to give the memory back.
+void loop_adapter_release();
+
 }  // namespace basalt::core

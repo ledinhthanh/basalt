@@ -1879,6 +1879,12 @@ target_include_directories(loop_real_adapter_test PRIVATE ${CMAKE_CURRENT_SOURCE
 target_link_libraries(loop_real_adapter_test PRIVATE model_qwen4exp tiers artifact)
 basalt_gpu_test(NAME loop_real_adapter_test COMMAND loop_real_adapter_test)
 
+# what a depth costs in session memory: the budget the two endpoints have to live in
+add_executable(loop_budget_test tests/models/qwen4exp/loop_budget_test.cpp)
+target_include_directories(loop_budget_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(loop_budget_test PRIVATE model_qwen4exp tiers artifact)
+basalt_gpu_test(NAME loop_budget_test COMMAND loop_budget_test)
+
 # The per-hit and grouped expert kernels vs the reference ones, bitwise (GPU, synthetic, no model).
 # `--bench` adds timings on engine-like shapes.
 add_executable(s2_expert_grouped_parity tests/models/qwen4exp/kernels/s2_expert_grouped_parity.cpp)

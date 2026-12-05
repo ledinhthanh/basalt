@@ -145,8 +145,15 @@ bool split_index(const std::string& name, const char* prefix, long& idx, std::st
 
 }  // namespace
 
+/// The device arena of the load before this one, if there was one.  A second load replaces the
+/// tables, so the old arena goes back to the driver: without this every load leaks its 44 MiB.
+static void free_arena(void* arena) {
+    if (arena) cudaFree(arena);
+}
+
 bool loop_adapter_load(const std::string& path, int passes, const ModelGeometry& g, std::string& summary, std::string& err) {
     err.clear();
+    void* prev_arena = loop_weights().arena;   // freed only when this load takes over
     const std::string ext = ".safetensors";
     if (path.size() <= ext.size() || path.compare(path.size() - ext.size(), ext.size(), ext) != 0) {
         err = "loop adapter: " + path + " must be a .safetensors file";
@@ -399,6 +406,7 @@ bool loop_adapter_load(const std::string& path, int passes, const ModelGeometry&
         }
     }
     if (!c.on()) {
+        free_arena(prev_arena);
         loop_configure(c);
         summary = "T=1 original path; validated " + std::to_string(pairs + zero_pairs) + " LoRA pairs";
         return true;
@@ -427,6 +435,7 @@ bool loop_adapter_load(const std::string& path, int passes, const ModelGeometry&
     for (int64_t j = 0; j < CL; ++j)
         for (int s = 1; s < c.passes - 1; ++s)
             for (int k = 0; k < kLoopTargets; ++k) w.lora[(size_t) (s * CL + j)][(size_t) k] = w.lora[(size_t) j][(size_t) k];
+    free_arena(prev_arena);
     loop_configure(c);
     loop_set_weights(std::move(w));
     char line[160];
@@ -434,6 +443,11 @@ bool loop_adapter_load(const std::string& path, int passes, const ModelGeometry&
                   (long long) c.core_le, (long long) c.coda, pairs, zero_pairs, (double) loop_weights().bytes / (1 << 20));
     summary = line;
     return true;
+}
+
+void loop_adapter_release() {
+    free_arena(loop_weights().arena);
+    loop_configure({});
 }
 
 }  // namespace basalt::core

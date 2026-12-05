@@ -232,7 +232,7 @@ int main() {
         check(g2 != g3, "the T=2 and T=3 gates differ (the fold depends on the depth)");
     }
 
-    c::loop_configure({});
+    c::loop_adapter_release();
     std::printf("\n%s\n", failures ? "FAILED" : "all checks passed");
     return failures ? 1 : 0;
 }
