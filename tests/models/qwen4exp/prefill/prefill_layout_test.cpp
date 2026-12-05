@@ -64,7 +64,8 @@ int main(int argc, char** argv) {
     for (int passes : {0, 4}) {   // a looped adapter adds its buffers to the carve (host-only configuration)
     basalt::core::LoopConfig lc;
     if (passes > 0) { lc.passes = passes; lc.core_lb = 16; lc.core_le = 32; lc.coda = 8; lc.n_slots = 7; }
-    basalt::core::loop_configure(lc);
+    // the layout counts the deepest loaded depth's buffers: the profile is what the registry holds
+    basalt::core::loop_profile_install(passes > 0 ? passes : 1, basalt::core::loop_host_profile(lc));
     for (int kv_mode : {0, 1}) {
         basalt::core::SessionState ss;
         ss.layer_lo = 0;
@@ -120,7 +121,7 @@ int main(int argc, char** argv) {
         ss.qsa_states = nullptr;
     }
     }
-    basalt::core::loop_configure(basalt::core::LoopConfig{});
+    basalt::core::loop_profile_install(1, basalt::core::loop_host_profile(basalt::core::LoopConfig{}));
     std::printf("layout %s: %d cases, %d failed, least headroom %llu B\n", mode.c_str(), cases, fails,
                 (unsigned long long) (worst_headroom == ~0ull ? 0 : worst_headroom));
     return fails ? 1 : 0;

@@ -119,6 +119,7 @@ int main() {
     for (int64_t ctx : {4096, 8192, 16384, 32768, 65536, 131072, 262144}) {
         uint64_t b[3] = {0, 0, 0};
         for (int T = 1; T <= 3; ++T) {
+            c::loop_adapter_release();   // one depth at a time: the arena is sized for the deepest loaded
             if (!c::loop_adapter_load(path, T, g, summary, err)) {
                 std::printf("  T=%d does not load: %s\n", T, err.c_str());
                 return 1;
@@ -131,10 +132,13 @@ int main() {
 
     // --- the growth is linear in the depth -------------------------------------------
     {
+        c::loop_adapter_release();
         c::loop_adapter_load(path, 1, g, summary, err);
         const uint64_t s1 = arena_bytes(g, 65536, 1);
+        c::loop_adapter_release();
         c::loop_adapter_load(path, 2, g, summary, err);
         const uint64_t s2 = arena_bytes(g, 65536, 1);
+        c::loop_adapter_release();
         c::loop_adapter_load(path, 3, g, summary, err);
         const uint64_t s3 = arena_bytes(g, 65536, 1);
         check(s1 < s2 && s2 < s3, "the session grows with the depth");
@@ -151,8 +155,8 @@ int main() {
     // --- the extra state is the extra slots, and nothing else --------------------------
     {
         c::loop_adapter_load(path, 3, g, summary, err);
-        const int64_t extra_gdn = c::loop_extra_gdn(g, 0, g.n_layers);
-        const int64_t extra_qsa = c::loop_extra_qsa(g, 0, g.n_layers);
+        const int64_t extra_gdn = c::loop_extra_gdn(g, 0, g.n_layers, c::loop_profile(3));
+        const int64_t extra_qsa = c::loop_extra_qsa(g, 0, g.n_layers, c::loop_profile(3));
         check(extra_gdn == 24 && extra_qsa == 8, "T=3 adds 24 GDN and 8 QSA state slots");
         check(extra_qsa == 8 && extra_gdn == 24, "the extra slots are per pass (12 GDN and 4 QSA each)");
     }

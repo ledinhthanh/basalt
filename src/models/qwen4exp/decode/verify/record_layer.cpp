@@ -108,9 +108,9 @@ bool Verifier::WindowRecorder::pre(size_t k) {
         const LoopScratch ls{v_.loop_ns_, v_.loop_na_, v_.loop_rms_, v_.loop_tmp_};
         try {
             if (cur->entry)
-                loop_entry_rows(loop_weights().entry[(size_t) cur->pass - 1], v_.R_anchor_, v_.R_mprev_, Rt(0), n, HC, N, ls, cs);
+                loop_entry_rows(v_.profile()->w.entry[(size_t) cur->pass - 1], v_.R_anchor_, v_.R_mprev_, Rt(0), n, HC, N, ls, cs);
             if (cur->mixer >= 0)
-                loop_mixer_rows(loop_weights().mixer[(size_t) cur->mixer], v_.R_mprev_, Rt(0), n, HC, N, ls, cs);
+                loop_mixer_rows(v_.profile()->w.mixer[(size_t) cur->mixer], v_.R_mprev_, Rt(0), n, HC, N, ls, cs);
         } catch (const std::exception& e) {
             err = std::string("verify loop: ") + e.what();
             return false;
@@ -213,7 +213,7 @@ bool Verifier::WindowRecorder::pre(size_t k) {
     // trained on
     for (size_t j = 0; j < v_.df_layers_.size() && v_.df_taps_ != nullptr; ++j)
         if (v_.df_layers_[j] + 1 == l && (!v_.loop_ || (k > 0 && steps[k - 1].layer == v_.df_layers_[j] &&
-            steps[k - 1].pass == loop_tap_pass(v_.df_layers_[j]))))
+            steps[k - 1].pass == loop_tap_pass(v_.df_layers_[j], v_.profile()))))
             cudaMemcpy2DAsync(v_.df_taps_ + j * N, (size_t) v_.df_ld_ * sizeof(float), v_.mixed_, (size_t) N * sizeof(float),
                               (size_t) N * sizeof(float), (size_t) n, cudaMemcpyDeviceToDevice, cs);
     if (gs_ring) {
@@ -286,7 +286,7 @@ bool Verifier::WindowRecorder::pre(size_t k) {
         PdlScope ps(pdl);   // after the out projection's kernel
         if (dec_hc) {
             HcFusedArgs h = hc_args(1, true, v_.inj_, v_.inj2_);
-            if (router_hc && loop_lora(*cur, kLoopGate) == nullptr) {
+            if (router_hc && loop_lora(*cur, kLoopGate, v_.profile()->w) == nullptr) {
                 h.w_router = (const uint16_t*) w_router->data;
                 h.logits = v_.logits_; h.ids = v_.ids_; h.weights = v_.w_;
                 if (glue_on) {   // the ring's block starts with the read and follows its counts
@@ -448,7 +448,8 @@ bool Verifier::WindowRecorder::pre(size_t k) {
                 shared_expert_multi_rows(n, nsw, v_.sh_gate_, v_.sh_up_, v_.shared_, N, g.n_ff, sh_stream, v_.sh_hi2_,
                                          v_.ev_sh2_);
             else {
-                const LoopSharedLora sl{loop_lora(*cur, kLoopShGate), loop_lora(*cur, kLoopShUp), loop_lora(*cur, kLoopShDown),
+                const LoopSharedLora sl{loop_lora(*cur, kLoopShGate, v_.profile()->w), loop_lora(*cur, kLoopShUp, v_.profile()->w),
+                                        loop_lora(*cur, kLoopShDown, v_.profile()->w),
                                         lora_tmp(kLoopShGate)};
                 shared_expert_multi(n, xm, nsw, (const uint16_t*) wgi->data, v_.sh_gate_,
                                     v_.sh_up_, v_.sh_g_, v_.shared_, N, g.n_ff, sh_stream,

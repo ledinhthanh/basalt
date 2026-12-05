@@ -121,40 +121,45 @@ int main(int argc, char** argv) {
     g.n_expert = 256; g.n_ff = 512;
     std::string summary, err;
     const auto base = tensors();
+    int cur = 1;   // the depth the last load installed
     auto load = [&](const Tensors& ts, const std::string& js, int passes) {
         write_fixture(path, ts, js);
-        return c::loop_adapter_load(path.string(), passes, g, summary, err);
+        const bool ok = c::loop_adapter_load(path.string(), passes, g, summary, err);
+        if (ok) cur = passes > 0 ? passes : 3;   // 0: the checkpoint's num_passes (3 in the fixture)
+        return ok;
     };
+    auto cfg = [&] { return c::loop_profile(cur)->cfg; };
+    auto wts = [&] { return c::loop_profile(cur)->w; };
     auto refuses = [&](const Tensors& ts, const std::string& js, int passes, const char* name) {
         check(!load(ts, js, passes) && !err.empty(), name);
     };
     check(load(base, metadata, 1), "T=1 accepts v3 metadata without arch");
-    check(!c::loop_config().on() && !c::loop_weights().arena && c::loop_weights().entry.empty() &&
-          c::loop_weights().mixer.empty() && c::loop_weights().lora.empty(), "T=1 has no adapter device/state tables");
-    const auto t1_hash = c::loop_config().fingerprint;
-    check(load(base, metadata, 0) && c::loop_config().passes == 3, "default T resolves metadata.num_passes");
-    check(c::loop_config().fingerprint != t1_hash, "effective passes participate in fingerprint");
-    check(c::loop_config().mixer_layers == std::vector<int64_t>({15, 19, 23, 27}), "mixer indices are physical layers");
+    check(!cfg().on() && !wts().arena && wts().entry.empty() && wts().mixer.empty() && wts().lora.empty(),
+          "T=1 has no adapter device/state tables");
+    const auto t1_hash = cfg().fingerprint;
+    check(load(base, metadata, 0) && cfg().passes == 3, "default T resolves metadata.num_passes");
+    check(cfg().fingerprint != t1_hash, "effective passes participate in fingerprint");
+    check(cfg().mixer_layers == std::vector<int64_t>({15, 19, 23, 27}), "mixer indices are physical layers");
     bool sparse = true, zero = true;
-    for (size_t i = 0; i < c::loop_weights().mixer.size(); ++i) {
-        const auto& m = c::loop_weights().mixer[i];
+    for (size_t i = 0; i < wts().mixer.size(); ++i) {
+        const auto& m = wts().mixer[i];
         sparse &= (m.rank != 0) == (i % 16 % 4 == 3);
         if (m.rank) sparse &= m.n_embd == 2048;
     }
-    for (const auto& set : c::loop_weights().lora) for (const auto& l : set) zero &= !l.on();
+    for (const auto& set : wts().lora) for (const auto& l : set) zero &= !l.on();
     check(sparse, "sparse full-index mixer tables and stream width");
     check(zero, "zero B pairs produce no enabled LoRA tables");
-    check(first(c::loop_weights().entry[0].norm_s) == 1.0f, "v3 norm weights remain multiplicative");
-    check(std::fabs(first(c::loop_weights().entry[0].gm) - std::tanh(0.6f)) < 1e-7f &&
-          std::fabs(first(c::loop_weights().mixer[3].dk) - std::tanh(0.6f)) < 1e-7f,
+    check(first(wts().entry[0].norm_s) == 1.0f, "v3 norm weights remain multiplicative");
+    check(std::fabs(first(wts().entry[0].gm) - std::tanh(0.6f)) < 1e-7f &&
+          std::fabs(first(wts().mixer[3].dk) - std::tanh(0.6f)) < 1e-7f,
           "entry mix and mixer kappa gates are tanh folded");
-    check(load(base, metadata, 2) && c::loop_config().passes == 2, "explicit T=2");
-    check(load(base, metadata, 3) && c::loop_config().passes == 3, "explicit T=3");
+    check(load(base, metadata, 2) && cfg().passes == 2, "explicit T=2");
+    check(load(base, metadata, 3) && cfg().passes == 3, "explicit T=3");
     refuses(base, metadata, 4, "refuse untrained/unsupported T=4");
     {
         const std::string four = replace(replace(metadata, "\"T_max\":3", "\"T_max\":4"), "\"max_trained_passes\":3",
                                          "\"max_trained_passes\":4");
-        check(load(base, four, 4) && c::loop_config().passes == 4 && c::loop_weights().entry.size() == 3,
+        check(load(base, four, 4) && cfg().passes == 4 && wts().entry.size() == 3,
               "a checkpoint trained for 4 passes runs T=4");
         refuses(base, four, 5, "refuse T past max_trained_passes");
     }
@@ -193,8 +198,8 @@ int main(int argc, char** argv) {
         refuses(ts, metadata, 1, "refuse unconfigured mixer tensor");
         ts = base;
         ts.at("workspace_entry.g_mix_rem").values.back() += 1.0f;
-        check(load(ts, metadata, 1) && c::loop_config().fingerprint != t1_hash, "fingerprint covers unused conditioning rows");
-        check(load(base, metadata + "\n", 1) && c::loop_config().fingerprint != t1_hash, "fingerprint covers exact JSON bytes");
+        check(load(ts, metadata, 1) && cfg().fingerprint != t1_hash, "fingerprint covers unused conditioning rows");
+        check(load(base, metadata + "\n", 1) && cfg().fingerprint != t1_hash, "fingerprint covers exact JSON bytes");
     }
     if (argc > 1) {
         for (int passes : {1, 2, 3, 0}) {
@@ -202,6 +207,6 @@ int main(int argc, char** argv) {
             std::printf("  %s%s\n", summary.c_str(), err.c_str());
         }
     }
-    c::loop_configure({});
+    c::loop_adapter_release();
     return failures ? 1 : 0;
 }

@@ -35,8 +35,8 @@ LoopConfig config(int T, int max_slot = -1) {
 
 void schedule(const basalt::core::ModelGeometry& g, int T) {
     const std::string at = " (T=" + std::to_string(T) + ")";
-    basalt::core::loop_configure(config(T));
-    const std::vector<LoopStep> s = basalt::core::loop_schedule(g, 0, g.n_layers);
+    const auto prof = basalt::core::loop_host_profile(config(T));
+    const std::vector<LoopStep> s = basalt::core::loop_schedule(g, 0, g.n_layers, &prof);
     check((int64_t) s.size() == 48 + 16 * (T - 1), "step count" + at);
     std::set<int64_t> gs, qs;
     int entries = 0, mixers = 0;
@@ -77,10 +77,12 @@ void schedule(const basalt::core::ModelGeometry& g, int T) {
     // base slots, then the extras contiguous after them
     check((int64_t) gs.size() == 36 + 12 * (T - 1) && *gs.begin() == 0 && *gs.rbegin() == (int64_t) gs.size() - 1, "GDN slots contiguous" + at);
     check((int64_t) qs.size() == 12 + 4 * (T - 1) && *qs.begin() == 0 && *qs.rbegin() == (int64_t) qs.size() - 1, "QSA slots contiguous" + at);
-    check(basalt::core::loop_extra_gdn(g, 0, 48) == 12 * (T - 1) && basalt::core::loop_extra_qsa(g, 0, 48) == 4 * (T - 1), "extra slot counts" + at);
+    check(basalt::core::loop_extra_gdn(g, 0, 48, &prof) == 12 * (T - 1) && basalt::core::loop_extra_qsa(g, 0, 48, &prof) == 4 * (T - 1),
+          "extra slot counts" + at);
     // a stage without the whole core and the last layer runs no loop
-    check(basalt::core::loop_extra_gdn(g, 0, 24) == 0 && basalt::core::loop_extra_qsa(g, 20, 48) == 0, "a partial stage carries no extras" + at);
-    check(basalt::core::loop_schedule(g, 0, 24).size() == 24, "a partial stage runs its layers once" + at);
+    check(basalt::core::loop_extra_gdn(g, 0, 24, &prof) == 0 && basalt::core::loop_extra_qsa(g, 20, 48, &prof) == 0,
+          "a partial stage carries no extras" + at);
+    check(basalt::core::loop_schedule(g, 0, 24, &prof).size() == 24, "a partial stage runs its layers once" + at);
 }
 
 // the plugin's _clamp_slot / _effective_max_slot, written again
@@ -116,8 +118,8 @@ void a3b_schedule() {
         LoopConfig c;
         c.passes = T; c.core_lb = 12; c.core_le = 28; c.coda = 8; c.n_slots = 7; c.max_slot = 1;
         c.mixer_layers = {15, 19, 23, 27};
-        basalt::core::loop_configure(c);
-        const auto s = basalt::core::loop_schedule(g, 0, g.n_layers);
+        const auto prof = basalt::core::loop_host_profile(c);
+        const auto s = basalt::core::loop_schedule(g, 0, g.n_layers, &prof);
         check(s.size() == (size_t) (40 + 16 * (T - 1)), "A3B visit count T=" + std::to_string(T));
         std::set<int64_t> gs, qs;
         int entries = 0, mixers = 0;
@@ -189,19 +191,19 @@ void fold() {
 
 int main() {
     const basalt::core::ModelGeometry g;
-    basalt::core::loop_configure(LoopConfig{});
-    const std::vector<LoopStep> off = basalt::core::loop_schedule(g, 0, g.n_layers);
+    const auto plain_prof = basalt::core::loop_host_profile(LoopConfig{});
+    const std::vector<LoopStep> off = basalt::core::loop_schedule(g, 0, g.n_layers, &plain_prof);
     bool plain = off.size() == 48;
     for (size_t k = 0; k < off.size(); ++k)
         plain = plain && off[k].layer == (int64_t) k && off[k].pass == 0 && !off[k].entry && off[k].mixer < 0 &&
                 off[k].lora < 0 && !off[k].materialize && off[k].core < 0;
     check(plain, "no adapter: the layers once, nothing added");
-    check(basalt::core::loop_extra_gdn(g, 0, 48) == 0 && basalt::core::loop_extra_qsa(g, 0, 48) == 0, "no adapter: no extra slots");
+    check(basalt::core::loop_extra_gdn(g, 0, 48, &plain_prof) == 0 && basalt::core::loop_extra_qsa(g, 0, 48, &plain_prof) == 0,
+          "no adapter: no extra slots");
     for (int T = 2; T <= 8; ++T) schedule(g, T);
     slots();
     a3b_schedule();
     fold();
-    basalt::core::loop_configure(LoopConfig{});
     std::printf("%s\n", failures == 0 ? "loop_schedule_test: ok" : "loop_schedule_test: FAILED");
     return failures == 0 ? 0 : 1;
 }

@@ -27,6 +27,7 @@
 #include "basalt/core/expert_source.hpp"
 #include "basalt/models/qwen4exp/decode/layer.hpp"
 #include "basalt/models/qwen4exp/decode/session.hpp"
+#include "basalt/models/qwen4exp/loop.hpp"
 #include "basalt/kernels/sampler.hpp"
 #include "basalt/models/qwen4exp/kernels/qsa_seg.hpp"
 #include "basalt/models/qwen4exp/kernels/verify_kernels.hpp"
@@ -632,6 +633,14 @@ private:
     // that set, and each graph is pointed at it on its next capture (cudaGraphExecUpdate of the same work, no new memory).
     SessionState* home_ss_ = nullptr;
     bool stale_[9] = {}, stale_nr_[9] = {}, stale_commit_ = false;
+    /// The looped profile this verifier runs: the schedule and the device tables of its depth.  Null is the plain
+    /// path (T=1).  Each depth has its own verifier, so the tables and the schedule of one depth are never read
+    /// by another.
+    const LoopProfile* loop_prof_ = nullptr;
+    /// This verifier's profile: the plain path when none is set.
+    const LoopProfile* profile() const { return loop_prof_ != nullptr ? loop_prof_ : loop_plain_profile(); }
+    /// The depth this verifier runs at (1: the plain path).
+    int loop_depth() const { return loop_prof_ != nullptr ? loop_prof_->cfg.passes : 1; }
     /// `graph` into `ex`: an update of a graph that points at another session's state, else a new instance.
     bool place_graph(cudaGraphExec_t& ex, bool& stale, cudaGraph_t graph, unsigned long long flags);
 

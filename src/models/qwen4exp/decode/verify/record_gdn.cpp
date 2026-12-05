@@ -190,7 +190,7 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     } else
     gdn_conv_l2_multi(conv, qkv, (const float*) wc->data, hb, (int) C, (int) (2 * HK), EPS, n, cs, 0);
     stamp(l, 3);
-    if (loop_lora(*cur, kLoopA) || loop_lora(*cur, kLoopB)) {   // the a/b LoRAs on the raw rows, before the gates
+    if (loop_lora(*cur, kLoopA, w) || loop_lora(*cur, kLoopB, w)) {   // the a/b LoRAs on the raw rows, before the gates
         bf16_gemv_fp32_mmvf_multi(xm, N, (const uint16_t*) wa->data, v_.ab_, 2 * HV, N, HV, n, cs);
         bf16_gemv_fp32_mmvf_multi(xm, N, (const uint16_t*) wb->data, v_.ab_ + HV, 2 * HV, N, HV, n, cs);
         lora(kLoopA, xm, N, v_.ab_, 2 * HV);

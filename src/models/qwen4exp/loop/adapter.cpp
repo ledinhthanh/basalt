@@ -153,7 +153,9 @@ static void free_arena(void* arena) {
 
 bool loop_adapter_load(const std::string& path, int passes, const ModelGeometry& g, std::string& summary, std::string& err) {
     err.clear();
-    void* prev_arena = loop_weights().arena;   // freed only when this load takes over
+    // the profile of this depth before this load, if any: its arena goes back to the driver when the
+    // load takes over, so a repeated load of the same depth does not leak its tables.
+    void* prev_arena = loop_profile_arena(passes);
     const std::string ext = ".safetensors";
     if (path.size() <= ext.size() || path.compare(path.size() - ext.size(), ext.size(), ext) != 0) {
         err = "loop adapter: " + path + " must be a .safetensors file";
@@ -407,7 +409,10 @@ bool loop_adapter_load(const std::string& path, int passes, const ModelGeometry&
     }
     if (!c.on()) {
         free_arena(prev_arena);
-        loop_configure(c);
+        LoopProfile p;
+        p.cfg = c;
+        p.valid = true;
+        loop_profile_install(c.passes, std::move(p));
         summary = "T=1 original path; validated " + std::to_string(pairs + zero_pairs) + " LoRA pairs";
         return true;
     }
@@ -436,18 +441,27 @@ bool loop_adapter_load(const std::string& path, int passes, const ModelGeometry&
         for (int s = 1; s < c.passes - 1; ++s)
             for (int k = 0; k < kLoopTargets; ++k) w.lora[(size_t) (s * CL + j)][(size_t) k] = w.lora[(size_t) j][(size_t) k];
     free_arena(prev_arena);
-    loop_configure(c);
-    loop_set_weights(std::move(w));
+    LoopProfile p;
+    p.cfg = c;
+    p.w = std::move(w);
+    p.valid = true;
+    const uint64_t bytes = p.w.bytes;
+    loop_profile_install(c.passes, std::move(p));
     char line[160];
     std::snprintf(line, sizeof line, "T=%d core=[%lld,%lld) coda=%lld targets=%d zero=%d %.0f MiB", c.passes, (long long) c.core_lb,
-                  (long long) c.core_le, (long long) c.coda, pairs, zero_pairs, (double) loop_weights().bytes / (1 << 20));
+                  (long long) c.core_le, (long long) c.coda, pairs, zero_pairs, (double) bytes / (1 << 20));
     summary = line;
     return true;
 }
 
+
 void loop_adapter_release() {
-    free_arena(loop_weights().arena);
-    loop_configure({});
+    // every depth's tables go back to the driver and the registry empties
+    for (const int passes : loop_loaded_passes()) {
+        void* arena = loop_profile_arena(passes);
+        if (arena != nullptr) cudaFree(arena);
+    }
+    for (const int passes : loop_loaded_passes()) loop_profile_install(passes, LoopProfile{});
 }
 
 }  // namespace basalt::core

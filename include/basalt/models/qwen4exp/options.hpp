@@ -127,7 +127,9 @@ struct Options : CommonOptions {
     int cvec_single = -1;                  ///< --cvec-dir single:L (project mode): layer L's direction everywhere
     /// --loop-adapter FILE (.safetensors, its .json beside it): the looped adapter (basalt/models/qwen4exp/loop.hpp)
     std::string loop_adapter;
-    int loop_passes = 0;   ///< --loop-passes 1/2/3; 0: the checkpoint's trained pass count
+    /// --loop-passes 2,3: the depths the looped profiles run at, each with its own device tables and its own
+    /// verifier.  Empty: the checkpoint's trained pass count (one depth).
+    std::vector<int> loop_depths;
     /// --serve: also keep a checkpoint every N freshly read prompt tokens (0 = only at the last turn boundary)
     int64_t prompt_cache_every = 16384;
 };

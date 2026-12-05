@@ -31,7 +31,7 @@ bool Prefill::Run::Chunk::gdn(const core::LayerView& v) {
     gdn_recurrence(state, m.hbuf, m.gate, m.beta, m.z, (const float*) wnm->data, EPS, m.qkv, m.y, m.y_h, T, m.cs,
                    g.gdn_gate_silu ? basalt::kernels::GdnGate::Silu : basalt::kernels::GdnGate::Sigmoid, nullptr, nullptr, nullptr, (int) HV);
     if (!native_proj(m.gemm, wo, m.y_h, m.bo, T, v.name("ssm_out.weight"), err)) return false;
-    if (core::loop_lora(*cur, core::kLoopOut)) {   // the out LoRA reads the gated norm's rows (h is dead here)
+    if (core::loop_lora(*cur, core::kLoopOut, lw)) {   // the out LoRA reads the gated norm's rows (h is dead here)
         basalt::kernels::loop_f16_rows(m.y_h, ZV, m.hbuf, ZV, T, m.cs);
         lora(core::kLoopOut, m.hbuf, ZV, m.bo, N);
     }

@@ -16,7 +16,7 @@ bool Prefill::Run::Chunk::shared_expert(const core::LayerView& v, const core::We
     lora(core::kLoopShUp, m.mixed, N, m.sup, g.n_ff);
     swiglu_pair(m.sgate, m.sup, m.sh_h, T, m.cs, g.n_ff);
     if (!native_proj(m.gemm, wsd, m.sh_h, m.shared, T, v.name("ffn_down_shexp.weight"), err)) return false;
-    if (core::loop_lora(*cur, core::kLoopShDown)) {   // the down LoRA reads the SwiGLU rows (gate is dead here)
+    if (core::loop_lora(*cur, core::kLoopShDown, lw)) {   // the down LoRA reads the SwiGLU rows (gate is dead here)
         basalt::kernels::loop_f16_rows(m.sh_h, g.n_ff, m.sgate, g.n_ff, T, m.cs);
         lora(core::kLoopShDown, m.sgate, g.n_ff, m.shared, N);
     }

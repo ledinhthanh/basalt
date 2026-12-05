@@ -10,7 +10,7 @@ using namespace detail;
 
 bool Prefill::Run::Chunk::loop_in() {
     if (!cur->entry && cur->mixer < 0) return true;
-    const core::LoopWeights& w = core::loop_weights();
+    const core::LoopWeights& w = lw;
     // in blocks of loop_rows rows (the scratch); each row's product is its own
     for (int64_t r0 = 0; r0 < T; r0 += m.loop_rows) {
         const int64_t nb = std::min(m.loop_rows, T - r0);
@@ -37,7 +37,7 @@ bool Prefill::Run::Chunk::loop_in() {
 }
 
 void Prefill::Run::Chunk::lora(int target, const float* x, int64_t ldx, float* y, int64_t ldy) {
-    const basalt::kernels::LoopLora* w = core::loop_lora(*cur, target);
+    const basalt::kernels::LoopLora* w = core::loop_lora(*cur, target, lw);
     if (w == nullptr) return;
     m.gemm.f32(x, ldx, w->a, w->in, m.lora_tmp, w->rank, T, w->rank, w->in);
     m.gemm.f32(m.lora_tmp, w->rank, w->b, w->rank, y, ldy, T, w->out, w->rank, 1.0f);

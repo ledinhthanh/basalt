@@ -105,14 +105,14 @@ bool Verifier::capture_commit_batch(int R, std::string& err) {
             ga.C = (int) C; ga.h_k = (int) g.ssm_k_heads; ga.h_v = (int) HV; ga.n_rows = R;
             ga.single_in_place = batch_gdn_in_place(g.n_embd) ? 1 : 0;
             for (int64_t l = lb_; l < le_; ++l) ga.n_layers += is_qsa_layer(g, l) ? 0 : 1;
-            ga.n_layers += (int) loop_extra_gdn(g, lb_, le_);
+            ga.n_layers += (int) loop_extra_gdn(g, lb_, le_, profile());
             gdn_commit_layers_seg(ga, cs_, kCommitBlocks);
         }
         {   // every QSA layer's indexer tail restore and appends, per segment, in one launch
             QsaSegCommit qc;
             qc.segs = d_qsegs_; qc.pos = commitb_ + 2; qc.pos_stride = (int) CB; qc.epsilon = EPS; qc.n_seg = R;
             qc.rope_pos = pos_ + MT * g.n_head; qc.rope_stride = (int) g.n_head_kv;   // the window's rows, as its appends rotated them
-            for (const auto& visit : loop_schedule(g, lb_, le_)) {
+            for (const auto& visit : loop_schedule(g, lb_, le_, profile())) {
                 if (visit.qsa_slot < 0) continue;
                 const LayerView v(*wt_, visit.layer);
                 const WeightRef* wikn = need(v, "indexer.k_norm.weight", err);

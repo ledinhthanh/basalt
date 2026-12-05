@@ -14,6 +14,7 @@
 #include "basalt/core/expert_source.hpp"
 #include "basalt/models/qwen4exp/decode/layer.hpp"
 #include "basalt/models/qwen4exp/decode/session.hpp"
+#include "basalt/models/qwen4exp/loop.hpp"
 #include "basalt/core/weights.hpp"
 
 #include <cstdint>
@@ -225,6 +226,12 @@ private:
 
     kernels::cpu::ExpertPool* cpu_pool_ = nullptr;
     int64_t stage_lb_ = 0, stage_le_ = -1;
+    // the looped profile this prompt runs at (null: the plain path).  The depth is the request's, so the prompt's
+    // schedule and its tables are the depth's own.
+    const core::LoopProfile* prof_ = nullptr;
+    /// The profile the prompt runs at (the plain path when none is set).
+    const core::LoopProfile* profile() const { return prof_ != nullptr ? prof_ : core::loop_plain_profile(); }
+    void set_profile(const core::LoopProfile* p) { prof_ = p; }
     int64_t head_chunk_ = 0;
     float* df_taps_ = nullptr;   ///< set_dflash2_taps
     int64_t df_ld_ = 0, df_rows_ = 0;

@@ -20,7 +20,10 @@ public:
         desc_.n_vocab = n_vocab;
         desc_.n_embd = n_embd;
         desc_.n_layers = n_layers;
-        if (basalt::core::loop_config().on()) desc_.state_identity = basalt::core::loop_config().fingerprint;
+        // the state identity carries the looped profiles' fingerprint: a state carved for one depth's slots is
+        // not another depth's state
+        if (const basalt::core::LoopProfile* lp = basalt::core::loop_profile_deepest())
+            desc_.state_identity = lp->cfg.fingerprint;
     }
     const basalt::model::ModelDesc& desc() const override { return desc_; }
     basalt::model::Result plan(const basalt::model::LoadRequest&, basalt::core::LoadPlan&,

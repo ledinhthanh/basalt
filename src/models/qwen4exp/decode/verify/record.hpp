@@ -31,7 +31,7 @@ struct Verifier::WindowRecorder {
     bool layer_tail(int64_t l);
     bool has_lora() const {
         for (int target = 0; target < kLoopTargets; ++target)
-            if (loop_lora(*cur, target)) return true;
+            if (loop_lora(*cur, target, w)) return true;
         return false;
     }
     bool head();
@@ -42,8 +42,8 @@ struct Verifier::WindowRecorder {
     bool lazy_layer(int64_t l) const { return lazy && l < v_.le_ && gdn_idx[(size_t) l] > gdn_first; }
     // the looped adapter: the step's LoRA for `target`, if it has one, added to y (each target its own scratch)
     void lora(int target, const float* x, int64_t ldx, float* y, int64_t ldy) const {
-        if (const kernels::LoopLora* w = loop_lora(*cur, target))
-            kernels::loop_lora_rows(*w, x, ldx, y, ldy, T, lora_tmp(target), cs);
+        if (const kernels::LoopLora* lw = loop_lora(*cur, target, w))
+            kernels::loop_lora_rows(*lw, x, ldx, y, ldy, T, lora_tmp(target), cs);
     }
     float* lora_tmp(int target) const { return v_.lora_tmp_ + (size_t) target * MT * kernels::kLoopLoraMaxRank; }
 
@@ -84,6 +84,7 @@ struct Verifier::WindowRecorder {
     const int32_t* pos_i = nullptr;
     std::vector<int64_t> gdn_idx, qsa_idx;
     std::vector<LoopStep> steps;   // the window's layer steps (loop.hpp): each layer once without the looped adapter
+    const LoopWeights& w = v_.profile()->w;   // the depth's device tables
     const LoopStep* cur = nullptr;   // the step pre/post record
     int64_t gdn_first = -1;
     bool lazy = false;

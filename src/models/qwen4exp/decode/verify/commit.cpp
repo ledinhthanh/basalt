@@ -47,7 +47,7 @@ basalt::kernels::GdnCommitLayers Verifier::commit_gdn_args() const {
     basalt::kernels::GdnCommitLayers ga = commit_gdn_layer(gdn_index);
     ga.n_layers = 0;
     for (int64_t l = lb_; l < le_; ++l) ga.n_layers += is_qsa_layer(g, l) ? 0 : 1;
-    ga.n_layers += (int) loop_extra_gdn(g, lb_, le_);   // the looped adapter's slots follow the base rows
+    ga.n_layers += (int) loop_extra_gdn(g, lb_, le_, profile());   // the looped adapter's slots follow the base rows
     if (lazy_on()) ga.n_layers = std::min(ga.n_layers, 1);
     return ga;
 }
@@ -121,7 +121,7 @@ bool Verifier::capture_commit(std::string& err) {
             qa.pos = commit_ + 2; qa.epsilon = EPS; qa.n_tok = (int) MT;
             // the kept rows rotate as the window's appends did (pos_ holds them until the next window, after this graph)
             qa.rope_pos = pos_ + MT * g.n_head; qa.rope_stride = (int) g.n_head_kv;
-            for (const LoopStep& stp : loop_schedule(g, lb_, le_)) {
+            for (const LoopStep& stp : loop_schedule(g, lb_, le_, profile())) {
                 if (stp.qsa_slot < 0) continue;
                 const LayerView v(*wt_, stp.layer);
                 const WeightRef* wikn = need(v, "indexer.k_norm.weight", err);

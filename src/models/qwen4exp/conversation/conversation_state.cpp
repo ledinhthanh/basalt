@@ -133,8 +133,8 @@ bool conversation_session_sizes(const ModelGeometry& g, const SessionState& ss, 
                                 std::string& error) {
     if (!conversation_state_sizes(g, z, error)) return false;
     // a looped adapter's extra slots follow the base ones (loop.hpp)
-    const int64_t n_gdn = g.n_gdn_layers(), n_qsa = g.n_qsa_layers() + loop_extra_qsa(g, 0, g.n_layers);
-    if (ss.gdn_alloc < 0 || ss.gdn_alloc > n_gdn + loop_extra_gdn(g, 0, g.n_layers) || ss.qsa_ord0 < 0 || ss.qsa_alloc < 0 ||
+    const int64_t n_gdn = g.n_gdn_layers(), n_qsa = g.n_qsa_layers() + loop_extra_qsa_max(g, 0, g.n_layers);
+    if (ss.gdn_alloc < 0 || ss.gdn_alloc > n_gdn + loop_extra_gdn_max(g, 0, g.n_layers) || ss.qsa_ord0 < 0 || ss.qsa_alloc < 0 ||
         ss.qsa_ord0 > n_qsa || ss.qsa_alloc > n_qsa - ss.qsa_ord0)
         return fail(error, "invalid session layer carve");
     // z.gdn is n_gdn whole rows; the session holds gdn_alloc of them (all of them for the default full range)

@@ -117,7 +117,7 @@ int main() {
         models::qwen4exp::Options loop;
         loop.serve = true;
         loop.loop_adapter = "adapter.safetensors";
-        loop.loop_passes = 3;
+        loop.loop_depths = {3};
         check(!q->finish_flags(loop) && loop.batch == 1 &&
                   !models::qwen4exp::cli::validate_generation_options(loop, false, 0),
               "looped serving accepts the implicit single slot");

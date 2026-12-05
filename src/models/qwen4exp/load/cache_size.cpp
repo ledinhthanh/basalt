@@ -94,7 +94,7 @@ int cache_size(Context& context) {
         // allocation can page to system memory and crawl.  With borrowing - the default with a profile - the prompt
         // path lends cache slots instead (`pf_borrow`, hoisted above so both cache-size branches read the same one).
         int64_t prefill_mib = (o.prefill_chunk > 0 && !pf_borrow) ? 160 + (o.prefill_chunk * 680) / 1024 : 0;
-        if (prefill_mib > 0 && basalt::core::loop_runs(g, 0, g.n_layers))
+        if (prefill_mib > 0 && basalt::core::loop_runs(g, 0, g.n_layers, basalt::core::loop_profile_deepest() ? basalt::core::loop_profile_deepest() : basalt::core::loop_plain_profile()))
             prefill_mib += (2 * o.prefill_chunk * g.hc_dim() * (int64_t) sizeof(float) + (16 << 20) - 1) >> 20;
         // the draft layer's head and logits are allocated when it binds, after this, so they come out of the reserve
         const basalt::core::NativeHead& draft_head = multi_gpu ? mtp_head : native_head;
@@ -103,10 +103,10 @@ int cache_size(Context& context) {
         // a server allocates its verify windows after the cache is sized: they come out of the reserve too, so the
         // free VRAM after loading is the reserve itself
         int64_t late_b = o.serve ? (kWindowMib << 20) : 0;
-        if (o.serve && basalt::core::loop_runs(g, 0, g.n_layers)) {
+        if (o.serve && basalt::core::loop_runs(g, 0, g.n_layers, basalt::core::loop_profile_deepest() ? basalt::core::loop_profile_deepest() : basalt::core::loop_plain_profile())) {
             const int64_t T = std::max({o.spec, std::min(o.batch, basalt::kernels::kVerifyMaxT), 2});
-            const int64_t nG = basalt::core::loop_extra_gdn(g, 0, g.n_layers);
-            const int64_t nQ = basalt::core::loop_extra_qsa(g, 0, g.n_layers);
+            const int64_t nG = basalt::core::loop_extra_gdn_max(g, 0, g.n_layers);
+            const int64_t nQ = basalt::core::loop_extra_qsa_max(g, 0, g.n_layers);
             late_b += T * (2 * nG * g.ssm_conv_channels + 2 * nG * g.ssm_v_heads +
                            nQ * g.idx_key_dim + 4 * g.hc_dim() + g.hc +
                            basalt::kernels::kLoopMixMaxRank +

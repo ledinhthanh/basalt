@@ -132,6 +132,8 @@ struct Prefill::Run::Chunk {
     const int64_t T, p0;
     bool ple_pending = ple_on;
     std::vector<core::LoopStep> steps;   // the chunk's layer steps (loop.hpp): each layer once without the looped adapter
+    const core::LoopProfile* prof = owner.profile();   // the depth's profile
+    const core::LoopWeights& lw = prof->w;             // the depth's device tables
     size_t step_i = 0;
     const core::LoopStep* cur = nullptr;
     // this chunk's stream - every non-resident expert of every layer, layer by layer in id order (entry
@@ -175,7 +177,7 @@ struct Prefill::Run::Chunk {
     const bool threaded_issue = stream_all;
     bool peer_async = false;
     // the next layer's routing guess assumes layers run once
-    const int ahead_n = !core::loop_runs(g, LB, LE) && !stream_all && m.host_res != nullptr && m.cache != nullptr && m.src != nullptr &&
+    const int ahead_n = !core::loop_runs(g, LB, LE, prof) && !stream_all && m.host_res != nullptr && m.cache != nullptr && m.src != nullptr &&
                                 m.guess_cap >= T * K
                             ? (m.ring - STAGE) / 2 : 0;
     int64_t guess_for = -1;   // the layer whose routing this layer's half guessed

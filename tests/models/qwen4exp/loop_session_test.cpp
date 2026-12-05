@@ -25,7 +25,8 @@ int main() {
     const uint64_t gdn_row = ((uint64_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size +
                               (uint64_t) g.ssm_conv_channels * (g.ssm_d_conv - 1)) * 4;
     const uint64_t qsa_row = qsa_state_bytes(g, cells, false);
-    loop_configure(LoopConfig{});
+    // the depth's profile is what sizes the session's state: the registry holds it
+    loop_profile_install(1, loop_host_profile(LoopConfig{}));
     const uint64_t off = session_bytes(g, cells, K, 0, g.n_layers), off_half = session_bytes(g, cells, K, 0, 24);
     const uint64_t off_slot = slot_state_bytes(g, cells, 0, g.n_layers);
     const uint64_t off_prompt = prompt_session_bytes(g, cells, 0, g.n_layers);
@@ -35,7 +36,8 @@ int main() {
         const std::string at = " (T=" + std::to_string(T) + ")";
         LoopConfig c;
         c.passes = T; c.core_lb = 16; c.core_le = 32; c.coda = 8; c.n_slots = 7;
-        loop_configure(c);
+        const auto prof = loop_host_profile(c);
+        loop_profile_install(T, prof);
         // the extra slots, and nothing else; the total is rounded up to 256 bytes
         const uint64_t extra = (uint64_t) (T - 1) * 12 * gdn_row + (uint64_t) (T - 1) * 4 * qsa_row;
         const uint64_t on = session_bytes(g, cells, K, 0, g.n_layers);
@@ -50,8 +52,8 @@ int main() {
         // a whole-model session's carve with the extras passes the snapshot's check, one beyond them does not
         SessionState ss;
         ss.layer_lo = 0; ss.layer_hi = g.n_layers; ss.qsa_ord0 = 0;
-        ss.gdn_alloc = g.n_gdn_layers() + loop_extra_gdn(g, 0, g.n_layers);
-        ss.qsa_alloc = g.n_qsa_layers() + loop_extra_qsa(g, 0, g.n_layers);
+        ss.gdn_alloc = g.n_gdn_layers() + loop_extra_gdn(g, 0, g.n_layers, &prof);
+        ss.qsa_alloc = g.n_qsa_layers() + loop_extra_qsa(g, 0, g.n_layers, &prof);
         ConversationStateSizes z;
         check(conversation_session_sizes(g, ss, z, err), "the snapshot accepts the enlarged carve" + at + ": " + err);
         ConversationStateSizes zb;
@@ -64,7 +66,7 @@ int main() {
         check(!conversation_session_sizes(g, ss, z, err), "one QSA state beyond the extras is refused" + at);
     }
     // without an adapter the enlarged carve is refused
-    loop_configure(LoopConfig{});
+    loop_profile_install(1, loop_host_profile(LoopConfig{}));
     SessionState ss;
     ss.layer_lo = 0; ss.layer_hi = g.n_layers; ss.qsa_ord0 = 0;
     ss.gdn_alloc = g.n_gdn_layers() + 12;

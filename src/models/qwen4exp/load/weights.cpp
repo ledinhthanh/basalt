@@ -167,12 +167,24 @@ int weights(Context& context) {
     }
     // the looped adapter, also before session_init: the sessions carry its extra passes' state slots
     if (!o.loop_adapter.empty()) {
+        // the depths the looped profiles run at: the ones asked for, else the checkpoint's trained count
+        std::vector<int> depths = o.loop_depths;
         std::string summary, le;
-        if (!basalt::core::loop_adapter_load(o.loop_adapter, o.loop_passes, g, summary, le)) {
-            basalt::log::error("basalt generate", "%s", le.c_str());
-            return 2;
+        if (depths.empty()) {
+            if (!basalt::core::loop_adapter_load(o.loop_adapter, 0, g, summary, le)) {
+                basalt::log::error("basalt generate", "%s", le.c_str());
+                return 2;
+            }
+            basalt::log::info("basalt generate", "loop adapter %s", summary.c_str());
+        } else {
+            for (const int d : depths) {
+                if (!basalt::core::loop_adapter_load(o.loop_adapter, d, g, summary, le)) {
+                    basalt::log::error("basalt generate", "%s", le.c_str());
+                    return 2;
+                }
+                basalt::log::info("basalt generate", "loop adapter %s", summary.c_str());
+            }
         }
-        basalt::log::info("basalt generate", "loop adapter %s", summary.c_str());
     }
     if (o.max_context < (int64_t) o.tokens.size() + o.max_new) {
         basalt::log::error("basalt generate", "--max-context %lld cannot hold %zu prompt + %lld new tokens",

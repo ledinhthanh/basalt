@@ -121,7 +121,8 @@ int main() {
         const bool ok = c::loop_adapter_load(path, T, g, summary, err);
         check(ok, "T=" + std::to_string(T) + " loads: " + (ok ? summary : err));
         if (!ok) continue;
-        const c::LoopConfig& cfg = c::loop_config();
+        const c::LoopProfile& prof = *c::loop_profile(T);
+        const c::LoopConfig& cfg = prof.cfg;
         check(cfg.core_lb == 12 && cfg.core_le == 28, "the core is the trained range [12, 28)");
         check(cfg.core_len() == 16, "the core is 16 layers");
         check(cfg.coda == 8, "the coda is the 8 layers after the core");
@@ -130,7 +131,7 @@ int main() {
         check(cfg.max_slot == 1, "the slot cap is max_trained_passes - 2");
 
         // --- the schedule: 40 layers at T=1, 40 + (T-1) * 16 with the adapter -----
-        const std::vector<c::LoopStep> steps = c::loop_schedule(g, 0, g.n_layers);
+        const std::vector<c::LoopStep> steps = c::loop_schedule(g, 0, g.n_layers, &prof);
         const int64_t want = 40 + (int64_t) (T - 1) * 16;
         check((int64_t) steps.size() == want, "the schedule has " + std::to_string(want) + " steps");
 
@@ -142,7 +143,7 @@ int main() {
             if (s.gdn_slot >= 0) gdn_slots = std::max(gdn_slots, s.gdn_slot + 1);
             if (s.qsa_slot >= 0) qsa_slots = std::max(qsa_slots, s.qsa_slot + 1);
         }
-        for (const auto& m : c::loop_weights().mixer)
+        for (const auto& m : prof.w.mixer)
             if (m.rank) ++enabled_mixers;
         check(entries == (T >= 2 ? T - 1 : 0), "the workspace entry runs once per extra pass");
         check(mixers == (T >= 2 ? (T - 1) * 4 : 0), "the mixers run on the four boundary layers of each extra pass");
@@ -201,11 +202,11 @@ int main() {
     // --- the state slots grow with the depth --------------------------------------
     {
         c::loop_adapter_load(path, 2, g, summary, err);
-        const int64_t gdn2 = c::loop_extra_gdn(g, 0, g.n_layers);
-        const int64_t qsa2 = c::loop_extra_qsa(g, 0, g.n_layers);
+        const int64_t gdn2 = c::loop_extra_gdn(g, 0, g.n_layers, c::loop_profile(2));
+        const int64_t qsa2 = c::loop_extra_qsa(g, 0, g.n_layers, c::loop_profile(2));
         c::loop_adapter_load(path, 3, g, summary, err);
-        const int64_t gdn3 = c::loop_extra_gdn(g, 0, g.n_layers);
-        const int64_t qsa3 = c::loop_extra_qsa(g, 0, g.n_layers);
+        const int64_t gdn3 = c::loop_extra_gdn(g, 0, g.n_layers, c::loop_profile(3));
+        const int64_t qsa3 = c::loop_extra_qsa(g, 0, g.n_layers, c::loop_profile(3));
         check(gdn2 == 12 && qsa2 == 4, "T=2 adds 12 GDN and 4 QSA slots");
         check(gdn3 == 24 && qsa3 == 8, "T=3 adds 24 GDN and 8 QSA slots");
     }
@@ -213,9 +214,10 @@ int main() {
     // --- the tap pass is the last pass inside the core ----------------------------
     {
         c::loop_adapter_load(path, 3, g, summary, err);
-        check(c::loop_tap_pass(15) == 2, "the draft tap reads the last core pass at T=3");
-        check(c::loop_tap_pass(5) == 0, "the draft tap outside the core reads pass 0");
-        check(c::loop_tap_pass(30) == 0, "the draft tap in the coda reads pass 0");
+        const c::LoopProfile* p3 = c::loop_profile(3);
+        check(c::loop_tap_pass(15, p3) == 2, "the draft tap reads the last core pass at T=3");
+        check(c::loop_tap_pass(5, p3) == 0, "the draft tap outside the core reads pass 0");
+        check(c::loop_tap_pass(30, p3) == 0, "the draft tap in the coda reads pass 0");
     }
 
     // --- the fold is per-depth: the gates a depth reads differ --------------------
@@ -223,11 +225,11 @@ int main() {
     // out of the same checkpoint; the device tables cannot be shared between depths.
     {
         c::loop_adapter_load(path, 2, g, summary, err);
-        const float g2 = first_at(c::loop_weights().entry[0].gm);
-        const int64_t e2 = c::loop_weights().entry.size();
+        const float g2 = first_at(c::loop_profile(2)->w.entry[0].gm);
+        const int64_t e2 = c::loop_profile(2)->w.entry.size();
         c::loop_adapter_load(path, 3, g, summary, err);
-        const float g3 = first_at(c::loop_weights().entry[0].gm);
-        const int64_t e3 = c::loop_weights().entry.size();
+        const float g3 = first_at(c::loop_profile(3)->w.entry[0].gm);
+        const int64_t e3 = c::loop_profile(3)->w.entry.size();
         check(e2 == 1 && e3 == 2, "each extra pass has its own entry table");
         check(g2 != g3, "the T=2 and T=3 gates differ (the fold depends on the depth)");
     }

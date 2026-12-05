@@ -126,11 +126,11 @@ std::optional<int> validate_generation_options(const Options& o, bool multi_gpu,
         return 2;
     }
 
-    if (o.loop_passes > 0 && o.loop_adapter.empty()) {
+    if (!o.loop_depths.empty() && o.loop_adapter.empty()) {
         basalt::log::error("basalt generate", "--loop-passes needs --loop-adapter");
         return 2;
     }
-    if (!o.loop_adapter.empty() && o.loop_passes != 1) {
+    if (!o.loop_adapter.empty() && !o.loop_depths.empty()) {
         // the loop runs in the verify windows and the batched prompt path of one whole-model stage
         const char* why = nullptr;
         if (o.gpus.mode == program::GpuMode::Split || o.gpus.mode == program::GpuMode::Tensor)

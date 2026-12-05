@@ -109,14 +109,18 @@ bool parse_flag(const std::string& a, model::FlagArgs& args, Options& o, int& co
     }
     else if (a == "--loop-adapter") o.loop_adapter = args.next("--loop-adapter");
     else if (a == "--loop-passes") {
-        const char* v = args.next("--loop-passes");
-        char* e = nullptr;
-        const long n = std::strtol(v, &e, 10);
-        if (e == v || *e != '\0' || n < 1 || n > 64) {
-            basalt::log::error("basalt generate", "--loop-passes: expected a pass count of 1 or more, got '%s'", v);
-            { code = 2; return true; }
+        // the depths the looped profiles run at: "2" or "2,3"
+        std::stringstream list(args.next("--loop-passes"));
+        std::string item;
+        while (std::getline(list, item, ',')) {
+            char* e = nullptr;
+            const long n = std::strtol(item.c_str(), &e, 10);
+            if (e == item.c_str() || *e != '\0' || n < 2 || n > 8) {
+                basalt::log::error("basalt generate", "--loop-passes: expected depths of 2..8, got '%s'", item.c_str());
+                { code = 2; return true; }
+            }
+            o.loop_depths.push_back((int) n);
         }
-        o.loop_passes = (int) n;
     }
     else if (a == "--control-vector-layer-range") {
         o.cvec_first = std::atoi(args.next("--control-vector-layer-range"));

@@ -4,25 +4,28 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <utility>
 
 namespace basalt::core {
 namespace {
-LoopConfig g_cfg;
-LoopWeights g_w;
-
 int64_t gdn_ordinal(const ModelGeometry& g, int64_t l) { return l - l / g.qsa_interval; }
 int64_t qsa_ordinal(const ModelGeometry& g, int64_t l) { return l / g.qsa_interval; }
 int64_t core_qsa(const ModelGeometry& g, const LoopConfig& c) { return qsa_ordinal(g, c.core_le) - qsa_ordinal(g, c.core_lb); }
 }  // namespace
 
-const LoopConfig& loop_config() { return g_cfg; }
-void loop_configure(const LoopConfig& c) {
-    g_cfg = c;
-    g_w = LoopWeights{};
+namespace {
+const LoopProfile kPlain;   // the plain path: no adapter, no tables
+}  // namespace
+
+const LoopProfile* loop_plain_profile() { return &kPlain; }
+
+LoopProfile loop_host_profile(const LoopConfig& c) {
+    LoopProfile p;
+    p.cfg = c;
+    p.valid = true;
+    return p;
 }
-const LoopWeights& loop_weights() { return g_w; }
-void loop_set_weights(LoopWeights w) { g_w = std::move(w); }
 
 int loop_slot(int idx, const LoopConfig& c) {
     int cap = c.n_slots - 1;
@@ -30,26 +33,58 @@ int loop_slot(int idx, const LoopConfig& c) {
     return std::max(0, std::min(idx, cap));
 }
 
-int loop_tap_pass(int64_t layer) {
-    return g_cfg.on() && layer >= g_cfg.core_lb && layer < g_cfg.core_le ? g_cfg.passes - 1 : 0;
+int loop_tap_pass(int64_t layer, const LoopProfile* p) {
+    const LoopConfig& c = p->cfg;
+    return c.on() && layer >= c.core_lb && layer < c.core_le ? c.passes - 1 : 0;
 }
 
-bool loop_runs(const ModelGeometry& g, int64_t lb, int64_t le) {
-    const LoopConfig& c = g_cfg;
+bool loop_runs(const ModelGeometry& g, int64_t lb, int64_t le, const LoopProfile* p) {
+    const LoopConfig& c = p->cfg;
     return c.on() && lb <= c.core_lb && c.core_le <= le && le == g.n_layers;
 }
 
-int64_t loop_extra_gdn(const ModelGeometry& g, int64_t lb, int64_t le) {
-    if (!loop_runs(g, lb, le)) return 0;
-    return (g_cfg.passes - 1) * (g_cfg.core_len() - core_qsa(g, g_cfg));
+int64_t loop_extra_gdn(const ModelGeometry& g, int64_t lb, int64_t le, const LoopProfile* p) {
+    const LoopConfig& c = p->cfg;
+    if (!loop_runs(g, lb, le, p)) return 0;
+    return (c.passes - 1) * (c.core_len() - core_qsa(g, c));
 }
 
-int64_t loop_extra_qsa(const ModelGeometry& g, int64_t lb, int64_t le) {
-    if (!loop_runs(g, lb, le)) return 0;
-    return (g_cfg.passes - 1) * core_qsa(g, g_cfg);
+int64_t loop_extra_qsa(const ModelGeometry& g, int64_t lb, int64_t le, const LoopProfile* p) {
+    const LoopConfig& c = p->cfg;
+    if (!loop_runs(g, lb, le, p)) return 0;
+    return (c.passes - 1) * core_qsa(g, c);
 }
 
-std::vector<LoopStep> loop_schedule(const ModelGeometry& g, int64_t lb, int64_t le) {
+int64_t loop_extra_gdn_max(const ModelGeometry& g, int64_t lb, int64_t le) {
+    int64_t m = 0;
+    for (const int passes : loop_loaded_passes()) {
+        const LoopProfile* p = loop_profile(passes);
+        if (p == nullptr) continue;
+        m = std::max(m, loop_extra_gdn(g, lb, le, p));
+    }
+    return m;
+}
+
+bool loop_any_runs(const ModelGeometry& g, int64_t lb, int64_t le) {
+    for (const int passes : loop_loaded_passes()) {
+        const LoopProfile* p = loop_profile(passes);
+        if (p != nullptr && loop_runs(g, lb, le, p)) return true;
+    }
+    return false;
+}
+
+int64_t loop_extra_qsa_max(const ModelGeometry& g, int64_t lb, int64_t le) {
+    int64_t m = 0;
+    for (const int passes : loop_loaded_passes()) {
+        const LoopProfile* p = loop_profile(passes);
+        if (p == nullptr) continue;
+        m = std::max(m, loop_extra_qsa(g, lb, le, p));
+    }
+    return m;
+}
+
+std::vector<LoopStep> loop_schedule(const ModelGeometry& g, int64_t lb, int64_t le, const LoopProfile* p) {
+    const LoopConfig& c = p->cfg;
     std::vector<LoopStep> steps;
     auto base = [&](int64_t l) {
         LoopStep s;
@@ -58,11 +93,10 @@ std::vector<LoopStep> loop_schedule(const ModelGeometry& g, int64_t lb, int64_t 
         else s.gdn_slot = gdn_ordinal(g, l);
         return s;
     };
-    if (!loop_runs(g, lb, le)) {
+    if (!loop_runs(g, lb, le, p)) {
         for (int64_t l = lb; l < le; ++l) steps.push_back(base(l));
         return steps;
     }
-    const LoopConfig& c = g_cfg;
     const int64_t CL = c.core_len(), cg = CL - core_qsa(g, c), cq = core_qsa(g, c);
     const auto mixer_at = [&](int64_t l) {
         return c.mixer_layers.empty() ||
@@ -119,6 +153,47 @@ std::vector<float> loop_fold_gate(const float* base, const float* pass_row, cons
         r[(size_t) j] = (float) (tanh_it ? std::tanh(v) : v);
     }
     return r;
+}
+
+
+namespace {
+std::map<int, LoopProfile> g_profiles;   // the loaded profiles, one per depth
+}  // namespace
+
+const LoopProfile* loop_profile(int passes) {
+    const auto it = g_profiles.find(passes);
+    return it == g_profiles.end() ? nullptr : &it->second;
+}
+
+std::vector<int> loop_loaded_passes() {
+    std::vector<int> out;
+    out.reserve(g_profiles.size());
+    for (const auto& [passes, p] : g_profiles) out.push_back(passes);
+    return out;
+}
+
+const LoopProfile* loop_profile_deepest() {
+    const LoopProfile* best = nullptr;
+    for (const auto& [passes, p] : g_profiles)
+        if (!best || p.cfg.passes > best->cfg.passes) best = &p;
+    return best;
+}
+
+const LoopProfile* loop_profile_max() {
+    const LoopProfile* p = loop_profile_deepest();
+    return p != nullptr ? p : loop_plain_profile();
+}
+
+void* loop_profile_arena(int passes) {
+    const LoopProfile* p = loop_profile(passes);
+    return p ? p->w.arena : nullptr;
+}
+
+void loop_profile_install(int passes, LoopProfile p) {
+    // the depth's old tables go back to the driver: without this a repeated load leaks them.  The caller frees
+    // the old arena (it holds the CUDA context), so this stays host only.
+    g_profiles.erase(passes);
+    g_profiles[passes] = std::move(p);
 }
 
 }  // namespace basalt::core

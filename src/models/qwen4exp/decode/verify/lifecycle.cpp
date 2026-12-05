@@ -178,11 +178,11 @@ bool Verifier::init(const WeightTable& wt, const ModelGeometry& g, SessionState&
     const uint64_t NH = (uint64_t) g.n_head, HD = (uint64_t) g.head_dim, NKV = (uint64_t) g.n_head_kv;
     const uint64_t IQ = (uint64_t) g.idx_q_heads, ID = (uint64_t) g.idx_key_dim;
     // the looped adapter's extra passes run on state slots after the base ones
-    loop_ = loop_runs(g, lb_, le_);
+    loop_ = loop_runs(g, lb_, le_, profile());
     step_layer_.clear();
-    for (const LoopStep& st : loop_schedule(g, lb_, le_)) step_layer_.push_back(st.layer);
-    const uint64_t nG = (uint64_t) (g.n_gdn_layers() + loop_extra_gdn(g, lb_, le_));
-    const uint64_t nQ = (uint64_t) (g.n_qsa_layers() + loop_extra_qsa(g, lb_, le_));
+    for (const LoopStep& st : loop_schedule(g, lb_, le_, profile())) step_layer_.push_back(st.layer);
+    const uint64_t nG = (uint64_t) (g.n_gdn_layers() + loop_extra_gdn(g, lb_, le_, profile()));
+    const uint64_t nQ = (uint64_t) (g.n_qsa_layers() + loop_extra_qsa(g, lb_, le_, profile()));
     const uint64_t LT = loop_ ? T : 0;
     const uint64_t HS = (uint64_t) basalt::kernels::NG_HIST * basalt::kernels::ple_hc_dim();
     const uint64_t TS = (uint64_t) (s.idx_block - 1) * ID;

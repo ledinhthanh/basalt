@@ -17,7 +17,7 @@ bool Prefill::Run::Chunk::layer(size_t step) {
     const int64_t l = cur->layer;
     bool lr = false;
     for (int target = 0; target < core::kLoopTargets; ++target)
-        lr = lr || core::loop_lora(*cur, target) != nullptr;
+        lr = lr || core::loop_lora(*cur, target, lw) != nullptr;
     core::progress_beat();   // the serve watchdog: a prompt chunk of 8192 tokens is still moving
     if (owner.on_layer && LB == 0 && owner.next_ == nullptr) owner.on_layer(l, g.n_layers, T, p0);
     core::progress_at("reading the prompt (batched): layer", l, p0);   // a stall names layer and chunk
@@ -47,9 +47,9 @@ bool Prefill::Run::Chunk::layer(size_t step) {
         // l - 1 are this layer's block input, so at their layer the fp32 rows too
         int tap = -1;
         for (size_t k = 0; half == 0 && k < owner.df_layers_.size() && owner.df_taps_ != nullptr; ++k)
-            if (owner.df_layers_[k] + 1 == l && (!core::loop_runs(g, LB, LE) ||
+            if (owner.df_layers_[k] + 1 == l && (!core::loop_runs(g, LB, LE, prof) ||
                 (step > 0 && steps[step - 1].layer == owner.df_layers_[k] &&
-                 steps[step - 1].pass == core::loop_tap_pass(owner.df_layers_[k])))) tap = (int) k;
+                 steps[step - 1].pass == core::loop_tap_pass(owner.df_layers_[k], prof)))) tap = (int) k;
         up_mix(m.gemm, (const uint16_t*) wu->data, m.lo16, m.gated, m.R, m.grs, (const float*) wn->data,
                half == 0 && tap < 0 && !lr ? nullptr : m.mixed, m.mixed_bf, m.mixed_h, T, m.cs);
         if (tap >= 0) {   // the chunk's last rows

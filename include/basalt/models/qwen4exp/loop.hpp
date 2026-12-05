@@ -27,6 +27,8 @@
 
 namespace basalt::core {
 
+struct LoopProfile;
+
 struct LoopConfig {
     int passes = 0;                    ///< T; below 2 there is no adapter
     int64_t core_lb = 0, core_le = 0;  ///< the looped layers [core_lb, core_le)
@@ -67,19 +69,29 @@ struct LoopStep {
     bool materialize = false;   ///< R after the step is written in full (no write is left pending for the next read)
 };
 
-const LoopConfig& loop_config();
-/// Sets the configuration (and drops any device tables of an earlier one).
-void loop_configure(const LoopConfig& c);
+/// The plain path: no adapter, no device tables.  Every depth's helpers take a profile, and the plain one is
+/// what a run without an adapter uses.
+const LoopProfile* loop_plain_profile();
+/// A profile of a configuration, without device tables: what the host-only tests use.
+LoopProfile loop_host_profile(const LoopConfig& c);
 
 int loop_slot(int idx, const LoopConfig& c);
-int loop_tap_pass(int64_t layer);
-/// Whether the loop runs over a stage [lb, le): an adapter is set and the stage holds the core and the last layer.
-bool loop_runs(const ModelGeometry& g, int64_t lb, int64_t le);
+/// The pass the drafter taps at `layer`: the core's last pass, else 0.
+int loop_tap_pass(int64_t layer, const LoopProfile* p);
+/// Whether the loop runs over a stage [lb, le): the adapter is set and the stage holds the core and the last layer.
+bool loop_runs(const ModelGeometry& g, int64_t lb, int64_t le, const LoopProfile* p);
 /// The extra state slots a session of the layers [lb, le) carries.
-int64_t loop_extra_gdn(const ModelGeometry& g, int64_t lb, int64_t le);
-int64_t loop_extra_qsa(const ModelGeometry& g, int64_t lb, int64_t le);
+int64_t loop_extra_gdn(const ModelGeometry& g, int64_t lb, int64_t le, const LoopProfile* p);
+int64_t loop_extra_qsa(const ModelGeometry& g, int64_t lb, int64_t le, const LoopProfile* p);
+/// The extra state slots a session must carry for every depth: the deepest one's, since a session runs one
+/// depth at a time and the extra slots of the depths sit on the same ordinals.
+int64_t loop_extra_gdn_max(const ModelGeometry& g, int64_t lb, int64_t le);
+int64_t loop_extra_qsa_max(const ModelGeometry& g, int64_t lb, int64_t le);
+/// Whether any loaded depth runs the loop over the stage [lb, le): the state of a session carries the extra
+/// slots of the deepest depth, so the token path (which does not run the loop) refuses while one is loaded.
+bool loop_any_runs(const ModelGeometry& g, int64_t lb, int64_t le);
 /// The stage's steps: [lb, le) with base slots when the loop does not run there.
-std::vector<LoopStep> loop_schedule(const ModelGeometry& g, int64_t lb, int64_t le);
+std::vector<LoopStep> loop_schedule(const ModelGeometry& g, int64_t lb, int64_t le, const LoopProfile* p);
 
 /// The host fold, in double, rounded to float once.  B_eff[o][k] = b[o][k] (1 + pd[k] + rd[k]) alpha / rank; a null
 /// pd/rd (the coda, or no per-pass conditioning) is a gate of 1.
@@ -95,21 +107,46 @@ struct LoopWeights {
     void* arena = nullptr;
     uint64_t bytes = 0;
 };
-const LoopWeights& loop_weights();
-void loop_set_weights(LoopWeights w);
 /// The step's LoRA pair for `target`, or null.
-inline const kernels::LoopLora* loop_lora(const LoopStep& s, int target) {
-    const auto& w = loop_weights().lora;
-    return s.lora >= 0 && (size_t) s.lora < w.size() && w[(size_t) s.lora][(size_t) target].on() ? &w[(size_t) s.lora][(size_t) target]
-                                                                                                    : nullptr;
+inline const kernels::LoopLora* loop_lora(const LoopStep& s, int target, const LoopWeights& w) {
+    return s.lora >= 0 && (size_t) s.lora < w.lora.size() && w.lora[(size_t) s.lora][(size_t) target].on()
+               ? &w.lora[(size_t) s.lora][(size_t) target]
+               : nullptr;
 }
 
+/// One depth's whole looped setup: the configuration that drives the schedule and the device tables it
+/// reads.  The depths coexist: a T=2 profile and a T=3 profile have their own tables (the fold reads the
+/// `*_rem` row of `passes-1-pass`, so the same pass reads a different row at a different depth) and their
+/// own state slots, so a run at one depth can never read the other's numbers.
+struct LoopProfile {
+    LoopConfig cfg;      ///< the schedule's configuration; `passes` 1 is the plain path
+    LoopWeights w;       ///< the device tables; empty at the plain path
+    bool valid = false;  ///< the profile was loaded and checked
+};
+
 /// --loop-adapter: reads FILE (.safetensors) and its .json sibling, checks them against the geometry, folds T passes
-/// (`passes` 0: checkpoint num_passes), uploads to the current device and sets the configuration.
+/// (`passes` 0: checkpoint num_passes), uploads to the current device and keeps the profile in the registry.
+/// A load of a depth that is loaded already replaces that depth's profile (and gives its memory back).
 bool loop_adapter_load(const std::string& path, int passes, const ModelGeometry& g, std::string& summary, std::string& err);
 
-/// Frees the uploaded tables and resets the configuration to the plain T=1 path.  A load replaces
-/// the tables of the load before it, so this is only needed to give the memory back.
+/// The profile of a depth, or null when that depth is not loaded.
+const LoopProfile* loop_profile(int passes);
+/// The depths that are loaded, ascending.
+std::vector<int> loop_loaded_passes();
+/// The deepest loaded profile, or null when none is.  The state a session carries is sized for it: a session
+/// carved for the deepest depth serves the shallower ones too, and the shallower ones use the first slots.
+const LoopProfile* loop_profile_deepest();
+/// The deepest loaded profile, or the plain path when none is loaded: the buffers the shared prefill region
+/// must hold are the deepest depth's.
+const LoopProfile* loop_profile_max();
+/// The device arena of a depth's profile (null when the depth is not loaded).
+void* loop_profile_arena(int passes);
+/// Puts a profile in the registry, replacing the depth's profile before it: the old arena goes back to
+/// the driver, so a repeated load of the same depth does not leak its tables.
+void loop_profile_install(int passes, LoopProfile p);
+
+/// Frees the uploaded tables and empties the registry.  A load replaces the profile of its depth, so this is
+/// only needed to give the memory back.
 void loop_adapter_release();
 
 }  // namespace basalt::core

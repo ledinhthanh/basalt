@@ -291,7 +291,7 @@ bool Prefill::carve(size_t T, void* alloc) {
     m.mixed = o.take<float>(T * N, ok); m.mixed_bf = o.take<uint16_t>(T * N, ok);
     m.mixed_h = o.take<uint16_t>(T * N, ok); m.bo = o.take<float>(T * N, ok);
     m.steps_dev = o.take<int32_t>(T * basalt::kernels::kStepCount, ok);
-    if (core::loop_runs(g, ss.layer_lo, ss.layer_hi)) {   // bytes_needed takes the same
+    if (core::loop_runs(g, ss.layer_lo, ss.layer_hi, core::loop_profile_max())) {   // bytes_needed takes the same
         m.loop_rows = (int64_t) std::min<size_t>(T, kLoopRows);
         m.R_anchor = o.take<float>(T * D, ok); m.R_mprev = o.take<float>(T * D, ok);
         m.loop_ns = o.take<float>(m.loop_rows * D, ok); m.loop_na = o.take<float>(m.loop_rows * D, ok);
@@ -431,7 +431,7 @@ uint64_t Prefill::bytes_needed(const core::ModelGeometry& g, const core::Session
     f(T * D);
     f(T * HC); f(T * N); o.take<uint16_t>(T * N, ok); o.take<uint16_t>(T * N, ok); f(T * N);
     o.take<int32_t>(T * basalt::kernels::kStepCount, ok);
-    if (core::loop_runs(g, ss.layer_lo, ss.layer_hi)) {
+    if (core::loop_runs(g, ss.layer_lo, ss.layer_hi, core::loop_profile_max())) {
         const size_t rows = std::min<size_t>(T, kLoopRows);
         f(T * D); f(T * D); f(rows * D); f(rows * D); f(rows * HC); f(rows * basalt::kernels::kLoopMixMaxRank);
         f(T * basalt::kernels::kLoopLoraMaxRank);

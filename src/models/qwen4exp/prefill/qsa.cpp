@@ -209,7 +209,7 @@ bool Prefill::Run::Chunk::qsa(const core::LayerView& v) {
         gate_attn(m.attn, m.Qf, m.attn_h, T, m.cs);
     }
     if (!native_proj(m.gemm, wo, m.attn_h, m.bo, T, v.name("attn_output.weight"), err)) return false;
-    if (core::loop_lora(*cur, core::kLoopO)) {   // the o LoRA reads the gated rows (the ungated ones are dead here)
+    if (core::loop_lora(*cur, core::kLoopO, lw)) {   // the o LoRA reads the gated rows (the ungated ones are dead here)
         basalt::kernels::loop_f16_rows(m.attn_h, ZV, m.attn, ZV, T, m.cs);
         lora(core::kLoopO, m.attn, ZV, m.bo, N);
     }
