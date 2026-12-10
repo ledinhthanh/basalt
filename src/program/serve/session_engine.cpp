@@ -18,6 +18,7 @@
 #include "basalt/program/community_row.hpp"
 #include "basalt/program/model_registry.hpp"
 #include "basalt/program/conv_cache.hpp"
+#include "basalt/program/media_budget.hpp"
 #include "basalt/program/probe_rates.hpp"
 #include "basalt/protocol.hpp"
 #include "basalt/spec/draft_policy.hpp"
@@ -52,7 +53,11 @@ struct Block {
 class SessionRuntime final : public Runtime {
 public:
     SessionRuntime(CommonOptions& options, basalt::core::ModelFile& file, std::string& error, basalt::model::Started& started)
-        : Runtime(options, file, error, started.model->desc().n_vocab, vocab_), model_(*started.model),
+        : Runtime(options, file, error, started.model->desc().n_vocab, vocab_),
+          // the RAM the encoded images live in: the host writes a manifest of handles instead of copying the
+          // embeddings for every request that carries them again. --media-cache-mib N sizes it (0 = off).
+          media_cache((size_t) (basalt::program::media_cache_mib() > 0 ? basalt::program::media_cache_mib() : 0) << 20),
+          model_(*started.model),
           sessions_(std::move(started.sessions)) {}
 
     int init_before_input() override {
@@ -159,8 +164,10 @@ public:
         start_guard();
         // whether the in-engine encoder reads video: FFmpeg found, for a model that reads the shared patches
         if (o.vision_in_engine && sessions_[0]->reads_patches()) std::printf("%s\n", basalt::vision::video_line().c_str());
-        std::printf("INFO %s%s\n", (identity_words() + sessions_[0]->info_words()).c_str(),
-                    sessions_[0]->prefill_yieldable() ? " prefill_yield_media=1 media_cache=1" : " media_cache=1");
+        const std::string media_words = std::string(" media_cache_mib=") + std::to_string(basalt::program::media_cache_mib());
+        std::printf("INFO %s%s%s\n", (identity_words() + sessions_[0]->info_words()).c_str(),
+                    sessions_[0]->prefill_yieldable() ? " prefill_yield_media=1 media_cache=1" : " media_cache=1",
+                    media_words.c_str());
         kv_ceiling_note();
         std::printf("READY %lld stop\n", (long long) o.max_context);
         std::fflush(stdout);

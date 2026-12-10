@@ -7,6 +7,7 @@
 #include "basalt/model/adapter.hpp"
 #include "basalt/model/flags.hpp"
 #include "basalt/program/flag_rules.hpp"
+#include "basalt/program/media_budget.hpp"
 #include "basalt/program/options.hpp"
 
 #include <algorithm>
@@ -107,6 +108,14 @@ std::optional<int> parse_options(int argc, char** argv, CommonOptions& o, const 
         if (a == "--expert-cache") {
             const std::string v = next("--expert-cache");
             o.expert_cache = (v == "auto") ? -1 : std::atoi(v.c_str());
+        }
+        else if (a == "--media-cache-mib") {
+            const std::string v = next("--media-cache-mib");
+            basalt::program::media_cache_mib() = std::atoi(v.c_str());
+            if (basalt::program::media_cache_mib() < 0) {
+                basalt::log::error("basalt", "--media-cache-mib: not below zero");
+                return 2;
+            }
         }
         else if (a == "--gpu") o.gpu = next("--gpu");
         else if (a == "--gpu-mode") o.gpu_mode = next("--gpu-mode");
